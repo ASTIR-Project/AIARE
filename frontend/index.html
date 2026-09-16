@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Requirements Engineering</title>
+    <!-- Use Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-dark: #0f172a;
+            --bg-card: rgba(30, 41, 59, 0.7);
+            --primary: #3b82f6;
+            --secondary: #8b5cf6;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --border: rgba(255, 255, 255, 0.1);
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: radial-gradient(circle at top right, #1e1b4b, var(--bg-dark));
+            color: var(--text-main);
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 900px;
+            padding: 3rem 1rem;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 3rem;
+        }
+
+        h1 {
+            font-size: 3rem;
+            font-weight: 800;
+            background: linear-gradient(to right, var(--primary), var(--secondary));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin: 0 0 1rem 0;
+        }
+
+        p.subtitle {
+            color: var(--text-muted);
+            font-size: 1.1rem;
+        }
+
+        .glass-panel {
+            background: var(--bg-card);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid var(--border);
+            border-radius: 1rem;
+            padding: 2rem;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+            margin-bottom: 2rem;
+            transition: transform 0.3s ease;
+        }
+
+        .glass-panel:hover {
+            transform: translateY(-5px);
+        }
+
+        /* Forms & Inputs */
+        .input-group {
+            display: flex;
+            gap: 1rem;
+            margin-top: 1rem;
+        }
+
+        input[type="text"], input[type="file"] {
+            flex: 1;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            border: 1px solid var(--border);
+            background: rgba(15, 23, 42, 0.5);
+            color: white;
+            font-size: 1rem;
+            outline: none;
+            transition: border-color 0.3s;
+        }
+
+        input[type="text"]:focus {
+            border-color: var(--primary);
+        }
+
+        button {
+            padding: 1rem 2rem;
+            border: none;
+            border-radius: 0.5rem;
+            background: linear-gradient(to right, var(--primary), var(--secondary));
+            color: white;
+            font-weight: 600;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: opacity 0.3s, transform 0.1s;
+        }
+
+        button:hover {
+            opacity: 0.9;
+        }
+
+        button:active {
+            transform: scale(0.98);
+        }
+
+        /* Results Display */
+        #response-area {
+            margin-top: 2rem;
+            padding: 1.5rem;
+            background: rgba(0, 0, 0, 0.4);
+            border-radius: 0.5rem;
+            min-height: 100px;
+            border-left: 4px solid var(--secondary);
+            font-size: 1rem;
+            line-height: 1.6;
+        }
+
+        #response-area table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 1rem 0;
+            background: rgba(15, 23, 42, 0.6);
+        }
+
+        #response-area th, #response-area td {
+            border: 1px solid var(--border);
+            padding: 0.6rem 0.8rem;
+            text-align: left;
+        }
+
+        #response-area th {
+            background: rgba(59, 130, 246, 0.2);
+            color: #93c5fd;
+        }
+
+        #response-area code {
+            background: rgba(0, 0, 0, 0.5);
+            padding: 0.2rem 0.4rem;
+            border-radius: 0.25rem;
+            font-family: monospace;
+            color: #f472b6;
+        }
+
+        #response-area pre {
+            background: rgba(15, 23, 42, 0.8);
+            padding: 1rem;
+            border-radius: 0.5rem;
+            overflow-x: auto;
+        }
+
+        .domain-tag {
+            display: inline-block;
+            padding: 0.3rem 0.8rem;
+            background: var(--secondary);
+            border-radius: 99px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            margin-bottom: 1rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .tech-domain-badge {
+            display: inline-block;
+            padding: 0.3rem 0.8rem;
+            background: rgba(59, 130, 246, 0.3);
+            border: 1px solid rgba(59, 130, 246, 0.5);
+            border-radius: 99px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            margin-bottom: 1rem;
+            margin-left: 0.5rem;
+            text-transform: uppercase;
+        }
+    </style>
+    <!-- Marked.js for rendering ISO 29148 tables and markdown -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>AI Requirements Engineer</h1>
+            <p class="subtitle">Multi-Agent RRF Processing Engine & ISO/IEC/IEEE 29148:2018 Pipeline</p>
+        </header>
+
+        <!-- Technical Domain Selection Panel -->
+        <div class="glass-panel" style="padding: 1.25rem 2rem; margin-bottom: 1.5rem;">
+            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem;">
+                <div>
+                    <label for="techDomainInput" style="font-weight: 600; font-size: 1rem; color: var(--text-main);">
+                        🏷️ Technical Domain:
+                    </label>
+                    <span style="color: var(--text-muted); font-size: 0.85rem; margin-left: 0.5rem;">
+                        Isolates RAG context vectors by engineering domain
+                    </span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 0.5rem;">
+                    <input type="text" id="techDomainInput" list="domainSuggestions" value="general" style="padding: 0.5rem 1rem; width: 200px; font-size: 0.95rem; border-radius: 0.5rem;" placeholder="e.g. robotics, astir" />
+                    <datalist id="domainSuggestions">
+                        <option value="general">General</option>
+                        <option value="robotics">Robotics</option>
+                        <option value="astir">ASTIR</option>
+                        <option value="automotive">Automotive</option>
+                        <option value="aerospace">Aerospace</option>
+                        <option value="medical">Medical Systems</option>
+                    </datalist>
+                </div>
+            </div>
+        </div>
+
+        <div class="glass-panel">
+            <h3>1. Ingest Documents (Excel, Word, PDF, CSV)</h3>
+            <p style="color:var(--text-muted); font-size: 0.9rem;">Structure-preserving RAG ingestion scoped to the selected technical domain.</p>
+            <div class="input-group">
+                <input type="file" id="fileInput" accept=".xlsx,.xls,.pdf,.docx,.txt,.csv" />
+                <button onclick="uploadDocument()">Ingest</button>
+            </div>
+            <div id="uploadStatus" style="margin-top: 1rem; color: #10b981; font-size: 0.9rem;"></div>
+        </div>
+
+        <div class="glass-panel">
+            <h3>2. Consult Agents</h3>
+            <p style="color:var(--text-muted); font-size: 0.9rem;">Multi-agent pipeline automatically routes queries to specialized ISO 29148 agents.</p>
+            <div class="input-group">
+                <input type="text" id="queryInput" placeholder="E.g., 'create requirements specifications for the Tiago Pro use case'..." onkeypress="if(event.key === 'Enter') askAgent()" />
+                <button onclick="askAgent()">Send Query</button>
+            </div>
+            <div style="margin-top: 1rem; display: flex; align-items: center; gap: 0.5rem; color: var(--text-muted); font-size: 0.9rem;">
+                <input type="checkbox" id="useJudge" style="accent-color: var(--primary); cursor: pointer;" />
+                <label for="useJudge" style="cursor: pointer;">Enable Judge-LLM Self-Reflection Loop</label>
+            </div>
+            <div id="responseContainer" style="display: none;">
+                <div id="response-area">
+                    <span id="domainTag" class="domain-tag"></span>
+                    <span id="techDomainBadge" class="tech-domain-badge"></span>
+                    <div id="responseText"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://127.0.0.1:8000';
+
+        function getActiveTechnicalDomain() {
+            const input = document.getElementById('techDomainInput');
+            return (input && input.value.trim()) ? input.value.trim().toLowerCase() : 'general';
+        }
+
+        async function uploadDocument() {
+            const fileInput = document.getElementById('fileInput');
+            const statusDiv = document.getElementById('uploadStatus');
+            const techDomain = getActiveTechnicalDomain();
+            
+            if (!fileInput.files[0]) {
+                statusDiv.style.color = '#ef4444';
+                statusDiv.innerText = 'Please select a file first.';
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+            formData.append('technical_domain', techDomain);
+
+            statusDiv.style.color = '#3b82f6';
+            statusDiv.innerText = `Uploading and ingesting into domain [${techDomain}]...`;
+
+            try {
+                const response = await fetch(`${API_BASE}/api/ingest`, {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await response.json();
+                
+                if(response.ok) {
+                    statusDiv.style.color = '#10b981';
+                    statusDiv.innerText = `Success! Added to domain [${techDomain}]: ${data.chunks_added} semantic/tabular chunks.`;
+                } else {
+                    statusDiv.style.color = '#ef4444';
+                    statusDiv.innerText = `Error: ${data.detail}`;
+                }
+            } catch (err) {
+                statusDiv.style.color = '#ef4444';
+                statusDiv.innerText = `Network Error: Backend may not be running.`;
+            }
+        }
+
+        async function askAgent() {
+            const query = document.getElementById('queryInput').value;
+            const useJudge = document.getElementById('useJudge').checked;
+            const techDomain = getActiveTechnicalDomain();
+            const container = document.getElementById('responseContainer');
+            const responseText = document.getElementById('responseText');
+            const domainTag = document.getElementById('domainTag');
+            const techDomainBadge = document.getElementById('techDomainBadge');
+            
+            if (!query) return;
+
+            container.style.display = 'block';
+            domainTag.innerText = 'ROUTING...';
+            domainTag.style.background = '#64748b';
+            techDomainBadge.innerText = `DOMAIN: ${techDomain.toUpperCase()}`;
+            responseText.innerText = 'Thinking... running multi-agent ISO 29148 pipeline...';
+
+            try {
+                const response = await fetch(`${API_BASE}/api/ask`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ 
+                        query: query, 
+                        use_judge: useJudge,
+                        technical_domain: techDomain
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    domainTag.innerText = `AGENT: ${data.domain.toUpperCase()} (Conf: ${(data.confidence * 100).toFixed(0)}%)`;
+                    domainTag.style.background = 'var(--secondary)';
+                    techDomainBadge.innerText = `DOMAIN: ${techDomain.toUpperCase()}`;
+                    
+                    let out = `*Retrieved RRF Documents: ${data.retrieved_docs_count}*\n\n`;
+                    if (data.response_markdown && data.response_markdown.trim()) {
+                        out += data.response_markdown;
+                    } else if (data.agent_responses && Object.keys(data.agent_responses).length > 0) {
+                        out += "```json\n" + JSON.stringify(data.agent_responses, null, 2) + "\n```";
+                    } else if (typeof data.response === 'object') {
+                        out += "```json\n" + JSON.stringify(data.response, null, 2) + "\n```";
+                    } else {
+                        out += data.response || "No response generated.";
+                    }
+                    
+                    // Render formatted markdown if marked is loaded, else fallback to text
+                    if (window.marked && typeof marked.parse === 'function') {
+                        responseText.innerHTML = marked.parse(out);
+                    } else {
+                        responseText.innerText = out;
+                    }
+                } else {
+                    domainTag.innerText = 'ERROR';
+                    domainTag.style.background = '#ef4444';
+                    responseText.innerText = data.detail || 'An error occurred';
+                }
+            } catch (err) {
+                domainTag.innerText = 'NETWORK ERROR';
+                domainTag.style.background = '#ef4444';
+                responseText.innerText = 'Could not communicate with the engine. Check that the backend is running.';
+            }
+        }
+    </script>
+</body>
+</html>

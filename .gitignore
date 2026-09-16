@@ -1,0 +1,40 @@
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+
+# Virtual Environments
+.venv/
+venv/
+env/
+ENV/
+
+# Environment Variables & Secrets (CRITICAL)
+.env
+backend/.env
+*.env.local
+
+# Databases & Local RAG Stores
+chroma_db/
+chroma_db_test/
+*.chroma
+*.sqlite3
+parent_docs.json
+
+# Local Uploads / Temporary Data (Optional: ignore data uploads except sample test data)
+# Uncomment the line below if you do not want to push uploaded domain files:
+# data/*/
+
+# IDE & Editor Settings
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# OS / Gemini agent artifacts
+.gemini/
+.agents/
