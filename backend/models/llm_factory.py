@@ -123,10 +123,11 @@ def get_llm(domain: str, fallback_direct: bool = False) -> BaseChatModel:
         )
 
     else:
-        # "remote" / "local" — standard OpenAI-compatible endpoint
+        # Luna defaults to reasoning, which does not accept a custom temperature.
+        temperature = None if model_name == "gpt-6-luna" else 0.1
         return ChatOpenAI(
             model=model_name,
-            temperature=0.1,
+            temperature=temperature,
             api_key=api_key,
             base_url=base_url,
             timeout=300.0,
