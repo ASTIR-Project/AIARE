@@ -19,3 +19,4 @@ unstructured
 langchain-huggingface
 sentence-transformers
 docx2txt
+langchain_community
