@@ -1,0 +1,27 @@
+{
+  "initial": {
+    "query": "Elicit the display preferences for the synthetic stamp catalogue.",
+    "technical_domain": "general",
+    "execution_plan": ["elicitation"],
+    "use_judge": true
+  },
+  "document": {
+    "page_content": "Show the stamp title. Show its issue year. Show its colour.",
+    "metadata": {"source": "catalogue.txt", "chunk_id": "display"}
+  },
+  "candidate": {
+    "summary": "Three stamp display fields.",
+    "response_markdown": "### Stamp display\nShow title, issue year and colour.",
+    "requirements": [
+      {"id": "REQ-001", "description": "Display the stamp title.", "risk_classification": "Low",
+       "source_support": [{"source": "catalogue.txt", "chunk_id": "display", "quote": "Show the stamp title."}]},
+      {"id": "REQ-002", "description": "Display the issue year.", "risk_classification": "Low",
+       "source_support": [{"source": "catalogue.txt", "chunk_id": "display", "quote": "Show its issue year."}]},
+      {"id": "REQ-003", "description": "Display the colour.", "risk_classification": "Low",
+       "source_support": [{"source": "catalogue.txt", "chunk_id": "display", "quote": "Show its colour."}]}
+    ],
+    "open_questions": [],
+    "confidence": "High"
+  },
+  "assessment": {"decision": "PASS", "feedback": "All three fields are present.", "confidence_score": 0.95}
+}
