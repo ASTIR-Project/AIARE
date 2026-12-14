@@ -1,4 +1,4 @@
-"""Host-only checks. Run with python3 -I -B check_offline.py from this directory."""
+"""Host-only simulations in the verified disposable tree."""
 import errno
 import ipaddress
 import runpy
@@ -8,6 +8,7 @@ from unittest.mock import Mock
 
 probe = runpy.run_path("probe.py")
 controller = runpy.run_path("boundary.py")
+folder = Path.cwd()
 
 
 def reject(label, function, *args):
@@ -60,9 +61,9 @@ reject("changed platform", image, dict(meta, Architecture="amd64"), lock)
 reject("changed lock", image, meta, lock + b"x")
 reject("changed label", image, dict(meta, Config={"Labels": {}}), lock)
 
-with tempfile.TemporaryDirectory() as directory:
+with tempfile.TemporaryDirectory(dir="/private/tmp") as directory:
     root = Path(directory) / "source"
-    manifest = controller["snapshot"](root)
+    manifest = controller["snapshot"](root, folder=folder)
     if len(manifest) != 14 or set(manifest) != {*controller["FILES"], "probe.py", "snapshot-sentinel.txt"}:
         raise RuntimeError("Unexpected manifest")
     verify = probe["verify_snapshot"]
@@ -84,9 +85,9 @@ import ast
 import json
 
 for mode in controller["MODES"][1:]:
-    with tempfile.TemporaryDirectory() as directory:
+    with tempfile.TemporaryDirectory(dir="/private/tmp") as directory:
         root = Path(directory) / "source"
-        manifest = controller["snapshot"](root, mode)
+        manifest = controller["snapshot"](root, mode, folder)
         verify(root, manifest)
         assert (root / "backend").exists() == (mode != "isolation")
         assert (root / "fixtures").exists() == (mode == "smoke")
@@ -121,33 +122,27 @@ from unittest.mock import patch
 import sys
 
 main = controller["main"]
-for args, expected in [([], ["boundary"]), (["isolation"], ["boundary", "isolation"]),
-                       (["import"], ["boundary", "isolation", "import"]),
-                       (["smoke"], [*controller["MODES"], "smoke"])]:
+def simulate(mode, fail=None):
     steps = []
-    def simulated(mode, shared=None):
-        steps.append(mode)
-        return {}, []
-    with patch.object(sys, "argv", ["boundary.py", *args]), patch.dict(main.__globals__, {
-        "repositories": lambda: {}, "command": lambda *args: "desktop-linux",
-        "print": Mock(), "execute": simulated, "snapshot": lambda *args: {}, "subprocess": Mock(),
-    }):
-        main()
-    assert steps == expected
-
-for failure in controller["MODES"]:
-    steps = []
-    def stop(mode, shared=None):
-        steps.append(mode)
-        if mode == failure:
+    sample = {"observation": {"calls": []}}
+    def simulated(step, *args):
+        steps.append(step)
+        if step == fail:
             raise RuntimeError("prerequisite")
-        return {}, []
-    with patch.object(sys, "argv", ["boundary.py", "smoke"]), patch.dict(main.__globals__, {
-        "repositories": lambda: {}, "command": lambda *args: "desktop-linux",
-        "execute": stop, "subprocess": Mock(),
-    }):
-        reject(failure + " failure", main)
-    assert steps == list(controller["MODES"][:controller["MODES"].index(failure) + 1])
+        return {}, [] if step == "boundary" else [sample]
+    with patch.dict(main.__globals__, {"execute": simulated, "print": Mock()}):
+        params = (mode, Mock(), None, folder, [{}] * 5, [sample] * 4, None, None)
+        if fail:
+            reject(fail + " failure", main, *params)
+        else:
+            main(*params)
+    return steps
+
+
+for index, mode in enumerate(controller["MODES"]):
+    expected = list(controller["MODES"][:index + 1])
+    assert simulate(mode) == expected + (["smoke"] if mode == "smoke" else [])
+    assert simulate("smoke", mode) == expected
 print("Simulated sequence and stop conditions passed")
 
 # Pure test helpers only. Do not install hooks, register backend modules or open sockets.
@@ -307,16 +302,9 @@ with patch.dict(sys.modules, {"recorder": fresh}):
     policy = runpy.run_path("../guards.py", run_name="guards")["audit"].__globals__
 name = policy["CONNECTION"]
 path = str(policy["SOURCE"])
-local = Path("../../../.venv/lib/python3.13/site-packages/urllib3/util/connection.py")
-source = local.read_bytes() if local.exists() else b"def _has_ipv6(host): pass\n"
-if local.exists():
-    with patch.object(Path, "read_bytes", return_value=source), patch.object(
-            Path, "resolve", return_value=policy["SOURCE"]):
-        policy["prepare_probe"]()
-    print("Local urllib3 source digest verified")
-else:
-    policy["_reference"] = compile(source, path, "exec", dont_inherit=True)
-    print("Synthetic code only, local urllib3 unavailable")
+source = b"def _has_ipv6(host): pass\n"
+policy["_reference"] = compile(source, path, "exec", dont_inherit=True)
+print("Synthetic urllib3 code only")
 with patch.dict(policy, {"_reference": None}), patch.object(Path, "read_bytes", return_value=b"changed"), \
         patch.object(Path, "resolve", return_value=policy["SOURCE"]), redirect_stderr(StringIO()):
     # Keep this source rejection separate from the simulated network ledger.

@@ -1,6 +1,7 @@
 """Host controller. Never import AIARE here."""
-import argparse
-import sys
+import copy
+import re
+import time
 import hashlib
 import json
 import subprocess
@@ -45,7 +46,8 @@ def local(name):
     return path.read_bytes()
 
 
-def snapshot(root, mode="boundary"):
+def snapshot(root, mode="boundary", folder=None):
+    require(folder is not None, "Missing materialisation")
     require(mode in MODES, "Unknown mode")
     sources = [] if mode == "isolation" else FILES
     tests = [] if mode == "boundary" else COMMON.copy()
@@ -56,18 +58,18 @@ def snapshot(root, mode="boundary"):
     hashes = {}
     for name in sources + ["probe.py"] + tests:
         if name in sources:
-            entry = command("git", "ls-tree", BASE, "--", ":(top)" + name)
-            require(entry.startswith("100644 blob ") or entry.startswith("100755 blob "),
-                    f"Missing or unsafe Git blob {name}")
-            data = subprocess.check_output(["git", "cat-file", "blob", f"{BASE}:{name}"], timeout=10)
+            data = local(folder.parents[2] / name)
         else:
-            data = local(name if name == "probe.py" else "../" + name)
+            data = local(folder / name if name == "probe.py" else folder.parent / name)
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
+        require(not any(p.is_symlink() for p in target.parents), "Snapshot path")
+        with target.open("xb") as stream:
+            stream.write(data)
         hashes[name] = hashlib.sha256(data).hexdigest()
     content = b"DEV-004B disposable snapshot sentinel\n"
-    (root / SENTINEL).write_bytes(content)
+    with (root / SENTINEL).open("xb") as stream:
+        stream.write(content)
     hashes[SENTINEL] = hashlib.sha256(content).hexdigest()
     return hashes
 
@@ -78,10 +80,16 @@ def verify(info, source, image):
     require(h["NetworkMode"] == "none" and not h["ExtraHosts"] and
             not h["PortBindings"] and not h["Dns"] and
             set(info["NetworkSettings"]["Networks"]) <= {"none"}, "Network attachment")
-    require(h["ReadonlyRootfs"] and not h["Privileged"] and not h["CapAdd"] and
-            h["CapDrop"] == ["ALL"] and "no-new-privileges:true" in h["SecurityOpt"]
+    require(h["ReadonlyRootfs"] is True and h["Privileged"] is False
+            and h["CapAdd"] in (None, []) and
+            h["CapDrop"] == ["ALL"] and h["SecurityOpt"] == ["no-new-privileges:true"]
             and h["Tmpfs"] == {"/tmp": TMP} and h["IpcMode"] == "none"
-            and not h["PidMode"] and not h["Devices"], "Isolation mismatch")
+            and h["PidMode"] == h["UTSMode"] == h["UsernsMode"] == ""
+            and h["CgroupnsMode"] == "private"
+            and h["Devices"] in (None, [])
+            and all(h.get(key) in (None, []) for key in
+                    ("DeviceRequests", "DeviceCgroupRules", "GroupAdd"))
+            and h.get("Sysctls") in (None, {}), "Isolation mismatch")
     require(h["Memory"] == h["MemorySwap"] == 536870912 and
             h["NanoCpus"] == 1000000000 and h["PidsLimit"] == 64, "Limit mismatch")
     mounts = info["Mounts"]
@@ -102,21 +110,26 @@ def verify_image(meta, lock):
             "Unapproved dependency lock or image lock label")
 
 
-def execute(mode, shared=None):
-    require(command("git", "rev-parse", "HEAD") == BASE, "Wrong baseline")
-    lock = local("requirements.lock")
+def execute(mode, checkout, folder, expected, seen, parse, check_files):
+    require(command("docker", "context", "show") == "desktop-linux", "Wrong Docker context")
+    lock = local(folder / "requirements.lock")
     require(b" --hash=sha256:" in lock, "Missing reviewed Linux dependency lock")
-    meta, = json.loads(command("docker", "image", "inspect", IMAGE))
+    meta, = parse(command("docker", "image", "inspect", IMAGE).encode())
     verify_image(meta, lock)
     print("Verified linux/arm64 image", APPROVED_IMAGE, "lock", APPROVED_LOCK, flush=True)
     with tempfile.TemporaryDirectory(dir="/private/tmp", prefix="dev004b-") as directory:
         source = Path(directory) / "source"
         sentinel = source.parent / "host-only"
         sentinel.write_text("synthetic")
-        hashes = snapshot(source, mode)
-        if shared is not None:
-            for name, digest in hashes.items():
-                require(shared.setdefault(name, digest) == digest, f"Changed input {name}")
+        hashes = snapshot(source, mode, folder)
+        require(hashes == expected, "Snapshot history")
+        files = {k: ("100644", local(source / k)) for k in hashes}
+        require({k: hashlib.sha256(v).hexdigest() for k, (_, v) in files.items()} == expected,
+                "Snapshot changed")
+        check_files(source, files)
+        args = ["-i", *ENV, "python", "-I", "-B", "-S", "/workspace/probe.py",
+                json.dumps(hashes), str(sentinel), str(checkout), str(Path.home()),
+                json.dumps(ENV), mode]
         print(mode, BASE, flush=True)
         print("Snapshot manifest", json.dumps(hashes, sort_keys=True), flush=True)
         cid = command(
@@ -126,50 +139,54 @@ def execute(mode, shared=None):
             "--ipc", "none", "--tmpfs", "/tmp:" + TMP, "--pids-limit", "64",
             "--memory", "512m", "--memory-swap", "512m", "--cpus", "1",
             "--mount", f"type=bind,src={source},dst=/workspace,readonly",
-            "--entrypoint", "/usr/bin/env", meta["Id"], "-i", *ENV,
-            "python", "-I", "-B", "-S", "/workspace/probe.py",
-            json.dumps(hashes), str(sentinel), str(Path.cwd().parents[2]), str(Path.home()),
-            json.dumps(ENV), mode)
+            "--entrypoint", "/usr/bin/env", meta["Id"], *args)
+        require(re.fullmatch("[0-9a-f]{64}", cid), "Invalid container ID")
+        def remove():
+            subprocess.run(["docker", "rm", "-f", cid], check=True, timeout=20)
+            print("Removed", cid, time.time_ns(), flush=True)
+
         try:
-            verify(json.loads(command("docker", "inspect", cid))[0], source, meta["Id"])
+            require(cid not in seen, "Repeated container")
+            seen.add(cid)
+            info, = parse(command("docker", "inspect", cid).encode())
+            verify(info, source, meta["Id"])
+            config = info["Config"]
+            require(config["Entrypoint"] == ["/usr/bin/env"] and config["Cmd"] == args
+                    and config["Env"] == meta["Config"]["Env"], "Command or environment")
+            check_files(source, files)
+            print("Container", cid, time.time_ns(), flush=True)
             print("Container configuration verified", flush=True)
             result = subprocess.run(["docker", "start", "-a", cid], stdout=subprocess.PIPE,
                                     text=True, timeout=60)
             print(result.stdout, flush=True)
             result.check_returncode()
-            state = json.loads(command("docker", "inspect", cid))[0]["State"]
-            require(state["Status"] == "exited" and state["ExitCode"] == 0 and
-                    not state["OOMKilled"], "Probe failed")
-            records = [json.loads(line.removeprefix("B02_RESULT "))
-                       for line in result.stdout.splitlines() if line.startswith("B02_RESULT ")]
-            require(len(records) == int(mode != "boundary"), "Missing or duplicate evidence")
-            if records:
-                validate_result(mode, records[0])
-            return hashes, records
-        finally:
-            subprocess.run(["docker", "rm", "-f", cid], check=True, timeout=20)
+            post, = parse(command("docker", "inspect", cid).encode())
+            state = post["State"]
+            print("Exit", cid, state["ExitCode"], time.time_ns())
+            check_files(source, files)
+            require(state["Status"] == "exited" and type(state["ExitCode"]) is int and
+                    state["ExitCode"] == 0 and state["OOMKilled"] is False, "Probe failed")
+            records = read_records(result.stdout, mode, parse)
+        except BaseException as failure:
+            try:
+                remove()
+            except BaseException as cleanup:
+                raise BaseExceptionGroup("execution and cleanup", [failure, cleanup])
+            raise
+        remove()
+        return hashes, records
 
 
-def repositories():
-    identities = {}
-    for repo, revision in {
-        "AIARE": BASE,
-        "ASTIR-RSEB": "a309e6713041f41a41599caf9bfcdbc3a9e3fc2f",
-        "ASTIR-Development": "8332ff3c0fb85ff464322a4ab246ce3cc1cb1c3c",
-        "ASTIR-Evaluation-Results": "2984bf7e25be1988bd90ddd16bcb5b0652905048",
-    }.items():
-        def git(*args):
-            return command("git", "-C", str(Path.cwd().parents[3] / repo), *args)
-        require(git("rev-parse", "HEAD") == revision, repo + " revision changed")
-        status = git("status", "--porcelain", "-uall")
-        require(all(repo == "AIARE" and line.startswith("?? tests/")
-                    for line in status.splitlines()), repo + " unexpected changes")
-        branch = git("branch", "--show-current")
-        if repo == "AIARE":
-            require(branch == "astir-dev-004b-regression-baseline", "Wrong branch")
-        identities[repo] = (revision, branch, status, git("tag", "--list", "--format=%(refname) %(objectname)"))
-        print(repo, revision, branch, status)
-    return identities
+def read_records(stdout, mode, parse):
+    lines = [line for line in stdout.splitlines() if "B02_RESULT" in line]
+    require(len(lines) == int(mode != "boundary"), "Missing or duplicate evidence")
+    records = []
+    for line in lines:
+        require(line.startswith("B02_RESULT "), "Invalid result marker")
+        record = parse(line[len("B02_RESULT "):].encode())
+        validate_result(mode, record)
+        records.append(record)
+    return records
 
 
 def validate_result(mode, record):
@@ -189,30 +206,55 @@ def compare(first, second):
             json.dumps(second, sort_keys=True, allow_nan=False), "Smoke evidence differs")
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=MODES, nargs="?", default="boundary")
-    mode = parser.parse_args().mode
-    if mode == "boundary":
-        execute(mode)
-        return
-    before = repositories()
-    subprocess.run([sys.executable, "-I", "-B", "-S", "check_offline.py"], check=True)
-    require(command("docker", "context", "show") == "desktop-linux", "Wrong Docker context")
-    shared = {}
-    for step in MODES:
-        first = execute(step, shared)
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"),
+                                     ensure_ascii=True, allow_nan=False).encode()).hexdigest()
+
+
+def public(record):
+    derived = copy.deepcopy(record)
+    for call in derived["observation"]["calls"]:
+        messages = call["messages"]
+        require(type(messages) is list, "Missing full messages")
+        call["messages"] = dict(count=len(messages), omitted=True, canonical_sha256=digest(messages))
+    return derived
+
+
+def main(mode, recheck, checkout, folder, snapshots, records, parse, check_files):
+    require(mode in MODES, "Unknown mode")
+    seen = set()
+    first = None
+    for index, step in enumerate((*MODES, "smoke")):
+        recheck()
+        result = execute(step, checkout, folder, snapshots[index], seen, parse, check_files)
+        hashes, observed = result
+        compare(hashes, snapshots[index])
+        print("Snapshot digest", digest(hashes))
         if step == "smoke":
-            compare(first, execute(step, shared))
-            print("Identical smoke manifests and observations")
-        if step == mode:
-            break
-    with tempfile.TemporaryDirectory() as directory:
-        current = snapshot(Path(directory) / "source", mode)
-        require(current == first[0], "Final inputs changed")
-    require(before == repositories(), "Repository state changed")
-    print("Final repository verification passed")
+            raw, = observed
+            reference = records[index - 1]
+            compare({k: v for k, v in raw.items() if k != "observation"},
+                    {k: v for k, v in reference.items() if k != "observation"})
+            calls = raw["observation"]["calls"]
+            expected_calls = reference["observation"]["calls"]
+            require(len(calls) == len(expected_calls) and all(
+                type(call["messages"]) is list and len(call["messages"]) == expected["messages"]["count"]
+                for call, expected in zip(calls, expected_calls)), "Incomplete smoke calls")
+            if first is None:
+                first = result
+                continue
+            compare(first, result)
+            for pair, reference in zip((first, result), records[2:], strict=True):
+                raw, = pair[1]
+                derived = public(raw)
+                compare(derived, reference)
+                print("Full and public observation digests", digest(raw["observation"]),
+                      digest(derived["observation"]))
+        else:
+            compare(observed, [] if index == 0 else [records[index - 1]])
+        if mode == step:
+            return
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit("External checkpoint authorisation required")
